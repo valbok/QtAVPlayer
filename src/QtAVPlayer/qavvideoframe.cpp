@@ -19,6 +19,7 @@
             #include <QtMultimedia/private/qabstractvideobuffer_p.h>
         #else
             #include <QtMultimedia/private/qhwvideobuffer_p.h>
+            #include <QtMultimedia/private/qvideoframe_p.h>
         #endif // #if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
         #include <QtMultimedia/private/qvideotexturehelper_p.h>
     #endif // #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -241,17 +242,12 @@ class PlanarVideoBuffer : public AbstractVideoBuffer
 {
 public:
     PlanarVideoBuffer(const QAVVideoFrame &frame, QVideoFrameFormat::PixelFormat format
-        , QVideoFrame::HandleType type = QVideoFrame::NoHandle, QVideoFrameFormat videoFormat = {})
+        , QVideoFrame::HandleType type = QVideoFrame::NoHandle)
         : AbstractVideoBuffer(type)
         , m_frame(frame)
         , m_pixelFormat(format)
-        , m_videoFormat(videoFormat)
     {
     }
-
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    QVideoFrameFormat format() const override { return m_videoFormat; }
-#endif
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 7, 2)
     QVideoFrame::MapMode mapMode() const override { return m_mode; }
@@ -422,7 +418,6 @@ public:
 private:
     QAVVideoFrame m_frame;
     QVideoFrameFormat::PixelFormat m_pixelFormat = QVideoFrameFormat::Format_Invalid;
-    QVideoFrameFormat m_videoFormat;
     QVideoFrame::MapMode m_mode = QVideoFrame::NotMapped;
     QVariant m_textures;
 #if QT_VERSION < QT_VERSION_CHECK(6, 4, 0) || QT_VERSION > QT_VERSION_CHECK(6, 10, 0)
@@ -547,7 +542,7 @@ QAVVideoFrame::operator QVideoFrame() const
 #if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
     return QVideoFrame(new PlanarVideoBuffer(result, format, type), videoFormat);
 #else
-    return QVideoFrame(std::make_unique<PlanarVideoBuffer>(result, format, type, videoFormat));
+    return QVideoFramePrivate::createFrame(std::make_unique<PlanarVideoBuffer>(result, format, type), videoFormat);
 #endif
 #endif
 }
