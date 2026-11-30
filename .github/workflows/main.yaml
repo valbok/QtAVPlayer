@@ -11,12 +11,12 @@ jobs:
     strategy:
       matrix:
         compiler: ['gcc-9']
-        qt_version: ["5.15.2", "6.11.1"]
+        qt_version: ["5.15.2", "6.12.1"]
         include:
           - compiler: gcc-9
             packages: gcc-9 g++-9
             env: { 'CC': 'gcc-9', 'CXX': 'g++-9' }
-          - qt_version: "6.11.1"
+          - qt_version: "6.12.1"
             qt_modules: "qtmultimedia"
             qt_packages: "libxkbcommon-dev libgstreamer-plugins-base1.0-0 libgstreamer-gl1.0-0"
 
@@ -98,7 +98,7 @@ jobs:
           make CC=$CC CXX=$CXX CXXFLAGS='-std=c++17' VERBOSE=1
 
       - name: CMake Examples
-        if: ${{ matrix.qt_version == '6.11.1' }}
+        if: ${{ matrix.qt_version == '6.12.1' }}
         run: |
           cd examples/qml_player
           cmake . -DQT_AVPLAYER_MULTIMEDIA=ON -DQT_AVPLAYER_LIBASS=ON
