@@ -26,6 +26,13 @@ struct ReadRequest
     int maxSize = 0;
 };
 
+struct SeekRequest
+{
+    int64_t pos = 0;
+    bool done = false;
+    bool cancelled = false;
+};
+
 class QAVIODevicePrivate
 {
     Q_DECLARE_PUBLIC(QAVIODevice)
@@ -65,7 +72,7 @@ public:
         auto d = static_cast<QAVIODevicePrivate *>(opaque);
         QMutexLocker locker(&d->mutex);
         if (d->aborted)
-            return ECANCELED;
+            return AVERROR_EXIT;
 
         d->readRequest = { data, maxSize };
         // When decoder thread is the same as current
@@ -75,10 +82,10 @@ public:
         qtavplayer_invokeMethod(d->q_ptr, [d]() -> void { d->readData(); });
         locker.relock();
         // Blocks until data is available
-        if (!d->wakeRead)
+        while (!d->wakeRead && !d->aborted)
             d->waitCond.wait(&d->mutex);
 
-        int bytes = d->readRequest.wroteBytes;
+        int bytes = d->aborted ? AVERROR_EXIT : d->readRequest.wroteBytes;
         d->readRequest = {};
         return bytes;
     }
@@ -88,32 +95,37 @@ public:
         auto d = static_cast<QAVIODevicePrivate *>(opaque);
         QMutexLocker locker(&d->mutex);
         if (d->aborted)
-            return ECANCELED;
+            return AVERROR_EXIT;
 
-        int64_t pos = 0;
-        bool wake = false;
+        auto request = QSharedPointer<SeekRequest>::create();
         locker.unlock();
-        qtavplayer_invokeMethod(d->q_ptr, [&]() -> void {
+        qtavplayer_invokeMethod(d->q_ptr, [d, request, offset, whence]() mutable -> void {
             QMutexLocker locker(&d->mutex);
+            if (request->cancelled)
+                return;
             if (whence == AVSEEK_SIZE) {
-                pos = d->device->size() > 0 ? d->device->size() : 0;
+                request->pos = d->device->size() > 0 ? d->device->size() : 0;
             } else {
                 if (whence == SEEK_END)
                     offset = d->device->size() - offset;
                 else if (whence == SEEK_CUR)
                     offset = d->device->pos() + offset;
 
-                pos = d->device->seek(offset) ? d->device->pos() : -1;
+                request->pos = d->device->seek(offset) ? d->device->pos() : -1;
             }
+            request->done = true;
             d->waitCond.wakeAll();
-            wake = true;
         });
 
         locker.relock();
-        if (!wake)
+        while (!request->done && !d->aborted)
             d->waitCond.wait(&d->mutex);
 
-        return pos;
+        if (d->aborted) {
+            request->cancelled = true;
+            return AVERROR_EXIT;
+        }
+        return request->pos;
     }
 
     size_t buffer_size = 64 * 1024;
