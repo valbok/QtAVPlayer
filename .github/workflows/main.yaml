@@ -199,10 +199,6 @@ jobs:
         with:
           arch: x64
 
-      - name: Install wget & unzip
-        run: |
-          choco install wget unzip xidel
-
       - name: Install Qt
         if: ${{ matrix.type == 'MINGW' && matrix.qt_version == '5.15.2' }}
         uses: jurplel/install-qt-action@v3
@@ -235,30 +231,29 @@ jobs:
           modules: ${{ matrix.qt_modules }}
 
       - name: Install FFmpeg
-        shell: cmd
+        shell: pwsh
         run: |
-          cd ..
-          xidel https://github.com/BtbN/FFmpeg-Builds/releases -e "//include-fragment[contains(@src, '/expanded_assets/autobuild')]/@src[1]" --silent > ffmpeg-expand.url
-          set /P FFMPEG_RELEASES=< ffmpeg-expand.url
-          xidel %FFMPEG_RELEASES% -e "//a[contains(@href, '-gpl-shared.zip')]/@href[1]" --silent > ffmpeg.url
-          xidel %FFMPEG_RELEASES% -e "(//a[contains(@href, '-gpl-shared.zip')])[1]/substring(., 0, string-length(.) - 3)" --silent > ffmpeg.name
-          set /P FFMPEG_URL=< ffmpeg.url
-          set /P FFMPEG_NAME=< ffmpeg.name
-          type ffmpeg.url
-          type ffmpeg.name
-          wget https://github.com%FFMPEG_URL%
-          unzip %FFMPEG_NAME%.zip
-          ren %FFMPEG_NAME% ffmpeg
-          dir ffmpeg
-          dir ffmpeg\include
-          dir ffmpeg\bin
-          SET FFMPEG=%CD%\ffmpeg
-          echo FFMPEG=%FFMPEG%>>%GITHUB_ENV%
-          echo LIBRARY_PATH=C:\mingw64\bin;%FFMPEG%\lib;%FFMPEG%\bin;>>%GITHUB_ENV%
-          echo %FFMPEG%\lib;%FFMPEG%\bin;C:\mingw64\bin>>%GITHUB_PATH%
-          echo INCLUDE=%FFMPEG%\include;%INCLUDE%>>%GITHUB_ENV%
-          echo CPLUS_INCLUDE_PATH=%FFMPEG%\include;%CPLUS_INCLUDE_PATH%>>%GITHUB_ENV%
-          echo LIB=%FFMPEG%\lib;%FFMPEG%\bin;%LIB%>>%GITHUB_ENV%
+          $ErrorActionPreference = 'Stop'
+          $archiveName = 'ffmpeg-master-latest-win64-gpl-shared'
+          $parent = Split-Path $env:GITHUB_WORKSPACE -Parent
+          $archive = Join-Path $parent "$archiveName.zip"
+          $ffmpeg = Join-Path $parent 'ffmpeg'
+          Invoke-WebRequest "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/$archiveName.zip" -OutFile $archive
+          Expand-Archive $archive -DestinationPath $parent
+          Move-Item (Join-Path $parent $archiveName) $ffmpeg
+          foreach ($file in @('include/libavutil/frame.h', 'lib/avcodec.lib', 'lib/libavcodec.dll.a', 'bin')) {
+            if (-not (Test-Path (Join-Path $ffmpeg $file))) {
+              throw "FFmpeg installation is missing $file"
+            }
+          }
+          "FFMPEG=$ffmpeg" >> $env:GITHUB_ENV
+          "LIBRARY_PATH=C:\mingw64\bin;$ffmpeg\lib;$ffmpeg\bin;" >> $env:GITHUB_ENV
+          "$ffmpeg\lib" >> $env:GITHUB_PATH
+          "$ffmpeg\bin" >> $env:GITHUB_PATH
+          'C:\mingw64\bin' >> $env:GITHUB_PATH
+          "INCLUDE=$ffmpeg\include;$env:INCLUDE" >> $env:GITHUB_ENV
+          "CPLUS_INCLUDE_PATH=$ffmpeg\include;$env:CPLUS_INCLUDE_PATH" >> $env:GITHUB_ENV
+          "LIB=$ffmpeg\lib;$ffmpeg\bin;$env:LIB" >> $env:GITHUB_ENV
 
       - name: QMake Test
         if: ${{ matrix.type == 'MSVC' }}
