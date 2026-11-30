@@ -47,6 +47,7 @@ private slots:
     void files();
     void files_io_data();
     void files_io();
+    void ioAbort();
     void convert_data();
     void convert();
     void map_data();

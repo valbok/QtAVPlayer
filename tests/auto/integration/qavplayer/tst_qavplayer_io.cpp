@@ -10,6 +10,12 @@
 #include "qaviodevice.h"
 
 #include <QtTest/QtTest>
+#include <QtConcurrent/QtConcurrentRun>
+
+extern "C" {
+#include <libavformat/avio.h>
+#include <libavutil/error.h>
+}
 
 class Buffer: public QIODevice
 {
@@ -68,6 +74,43 @@ public:
         return true;
     }
 };
+
+class EmptyBuffer : public BufferSequential
+{
+public:
+    qint64 readData(char *, qint64) override
+    {
+        readRequested = true;
+        return 0;
+    }
+
+    bool readRequested = false;
+};
+
+void tst_QAVPlayer::ioAbort()
+{
+    QSharedPointer<EmptyBuffer> buffer(new EmptyBuffer);
+    buffer->m_size = 1;
+    QVERIFY(buffer->open(QIODevice::ReadOnly));
+    QAVIODevice dev(buffer);
+    AVIOContext *ctx = dev.ctx();
+    unsigned char data[1];
+
+    auto read = QtConcurrent::run([ctx, &data] {
+        return ctx->read_packet(ctx->opaque, data, sizeof(data));
+    });
+    QTRY_VERIFY(buffer->readRequested);
+    dev.abort(true);
+    QTRY_VERIFY(read.isFinished());
+    QCOMPARE(read.result(), AVERROR_EXIT);
+    QCOMPARE(ctx->read_packet(ctx->opaque, data, sizeof(data)), AVERROR_EXIT);
+
+    QSharedPointer<Buffer> seekBuffer(new Buffer);
+    QAVIODevice seekDev(seekBuffer);
+    seekDev.abort(true);
+    AVIOContext *seekCtx = seekDev.ctx();
+    QCOMPARE(seekCtx->seek(seekCtx->opaque, 0, SEEK_SET), int64_t(AVERROR_EXIT));
+}
 
 void tst_QAVPlayer::files_io_data()
 {
