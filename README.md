@@ -16,6 +16,7 @@ QtAVPlayer lets you decode, play, filter, and mux video/audio/subtitle streams i
 - [Quick Start](#quick-start)
 - [Usage Examples](#usage-examples)
   * [Opening a source](#opening-a-source)
+  * [Low-latency live streaming](#low-latency-live-streaming)
   * [Getting video, audio & subtitle frames](#getting-video-audio--subtitle-frames)
   * [Hardware accelerated decoding](#hardware-accelerated-decoding)
   * [Rendering](#rendering)
@@ -107,11 +108,43 @@ player->setSource("0:0");
 // Options for AVFormatContext
 player->setInputOptions({{"user_agent", "QAVPlayer"}});
 // Options for AVCodecContext
-player->setVideoCodecOptions({{"fflags", "nobuffer"}, {"flags", "low_delay"}});
+player->setVideoCodecOptions({{"flags", "low_delay"}});
 
 // Using FFmpeg protocols
 player->setSource("subfile,,start,0,end,0,,:/root/Downloads/why-qtmm-must-die.mkv");
 ```
+
+### Low-latency live streaming
+
+Set FFmpeg options before `setSource()`. `setInputOptions()` configures the input/demuxer; `setVideoCodecOptions()` configures the video decoder. In particular, `fflags=nobuffer` is an input option, not a codec option; it reduces buffering during input analysis, not buffering in the sender, server, or renderer.
+
+For RTSP, UDP avoids TCP head-of-line blocking when some packet loss is acceptable. Setting `max_delay` to zero disables FFmpeg's packet reordering delay, which can increase artifacts on a lossy network. `max_delay` is in microseconds:
+
+```cpp
+player->setInputOptions({
+    {"fflags", "nobuffer"},
+    {"rtsp_transport", "udp"},
+    {"max_delay", "0"}
+});
+player->setVideoCodecOptions({{"flags", "low_delay"}});
+player->setSource(rtspUrl);
+```
+
+If TCP is required, use `{"rtsp_transport", "tcp"}` instead; TCP retransmission and head-of-line blocking can add latency that player options cannot remove.
+
+For RTMP, reduce FFmpeg's live client buffer:
+
+```cpp
+player->setInputOptions({
+    {"fflags", "nobuffer"},
+    {"rtmp_buffer", "0"},
+    {"rtmp_live", "1"}
+});
+player->setVideoCodecOptions({{"flags", "low_delay"}});
+player->setSource(rtmpUrl);
+```
+
+`rtmp_buffer` is in milliseconds; FFmpeg's default client buffer is 3000 ms. Setting it to zero removes that FFmpeg-side buffer, not delay in the sender, server, or network. The sender must also use a low-delay encoder configuration. `QT_AVPLAYER_MAX_QUEUED_SEC` and `QT_AVPLAYER_MAX_QUEUED_BYTES` bound QtAVPlayer's packet queues, but are not end-to-end latency controls: when a queue fills, demuxing pauses, and the protocol/server can still buffer incoming live data. If playback cannot keep up, optimize decoding/rendering or use a frame-dropping strategy.
 
 ### Getting video, audio & subtitle frames
 
