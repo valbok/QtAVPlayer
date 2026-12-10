@@ -8,10 +8,25 @@
 #include "tst_qavplayer.h"
 
 #include "qavplayer.h"
+#include "qavhwdevice_p.h"
+#include "qavvideocodec_p.h"
 
 #include <QtTest/QtTest>
 #include <QDebug>
 #include <QThreadPool>
+#include <QSharedPointer>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+}
+
+class TestVDPAUDevice : public QAVHWDevice
+{
+public:
+    AVPixelFormat format() const override { return AV_PIX_FMT_VDPAU; }
+    AVHWDeviceType type() const override { return AV_HWDEVICE_TYPE_VDPAU; }
+    QAVVideoBuffer *videoBuffer(const QAVVideoFrame &) const override { return nullptr; }
+};
 
 void tst_QAVPlayer::initTestCase()
 {
@@ -41,6 +56,29 @@ void tst_QAVPlayer::sourceChanged()
     QCOMPARE(spy.count(), 1);
     p.setSource(QLatin1String("unknown.mp4"));
     QCOMPARE(spy.count(), 1);
+}
+
+void tst_QAVPlayer::vdpauYuv444PixelFormat()
+{
+    QAVVideoCodec codec(avcodec_find_decoder(AV_CODEC_ID_H264));
+    QVERIFY(codec.codec());
+
+    QSharedPointer<QAVHWDevice> device(new TestVDPAUDevice);
+    codec.setDevice(device);
+
+    const AVPixelFormat yuv444Formats[] = {
+        AV_PIX_FMT_VDPAU,
+        AV_PIX_FMT_YUV444P,
+        AV_PIX_FMT_NONE,
+    };
+    QCOMPARE(codec.avctx()->get_format(codec.avctx(), yuv444Formats), AV_PIX_FMT_YUV444P);
+
+    const AVPixelFormat yuv420Formats[] = {
+        AV_PIX_FMT_VDPAU,
+        AV_PIX_FMT_YUV420P,
+        AV_PIX_FMT_NONE,
+    };
+    QCOMPARE(codec.avctx()->get_format(codec.avctx(), yuv420Formats), AV_PIX_FMT_VDPAU);
 }
 
 void tst_QAVPlayer::speedChanged()

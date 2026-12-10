@@ -13,6 +13,8 @@
 #include "qavvideoframe.h"
 #include <QDebug>
 
+#include <algorithm>
+
 extern "C" {
 #include <libavutil/pixdesc.h>
 #include <libavcodec/avcodec.h>
@@ -56,6 +58,15 @@ static bool isSoftwarePixelFormat(AVPixelFormat from)
     default:
         return true;
     }
+}
+
+static bool isYuv444PixelFormat(AVPixelFormat from)
+{
+    const auto desc = av_pix_fmt_desc_get(from);
+    return desc && !(desc->flags & AV_PIX_FMT_FLAG_RGB)
+            && desc->nb_components >= 3
+            && desc->log2_chroma_w == 0
+            && desc->log2_chroma_h == 0;
 }
 
 QList<AVHWDeviceType> QAVVideoCodec::supportedHWDevices(const AVCodec *c)
@@ -108,7 +119,10 @@ static AVPixelFormat negotiate_pixel_format(AVCodecContext *c, const AVPixelForm
 
     AVPixelFormat pf = !softwareFormats.isEmpty() ? softwareFormats[0] : AV_PIX_FMT_NONE;
     const char *decStr = "software";
-    if (d->hw_device) {
+    const bool isVdpauYuv444 = d->hw_device
+            && d->hw_device->type() == AV_HWDEVICE_TYPE_VDPAU
+            && std::any_of(softwareFormats.cbegin(), softwareFormats.cend(), isYuv444PixelFormat);
+    if (d->hw_device && !isVdpauYuv444) {
         for (auto f : hardwareFormats) {
             if (f == d->hw_device->format()) {
                 d->hw_device->init(c);
