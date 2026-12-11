@@ -7,9 +7,15 @@
 
 #include "tst_qavplayer.h"
 #include "qavplayer.h"
+#include "qavfiltergraph_p.h"
 
 #include <QtTest/QtTest>
 #include <QDebug>
+
+extern "C" {
+#include <libavfilter/avfilter.h>
+#include <libavfilter/version.h>
+}
 
 void tst_QAVPlayer::configureFilter()
 {
@@ -152,6 +158,36 @@ void tst_QAVPlayer::configureFilter()
 
     p.seek(p.duration());
     QTRY_COMPARE_WITH_TIMEOUT(p.mediaStatus(), QAVPlayer::EndOfMedia, 10000);
+}
+
+void tst_QAVPlayer::videoFilterColorProperties()
+{
+#if LIBAVFILTER_VERSION_INT < AV_VERSION_INT(11, 0, 0)
+    QSKIP("AVBufferSrcParameters color metadata requires FFmpeg 8 or later");
+#else
+    QAVPlayer p;
+    p.setSynced(false);
+    p.setInputVideoCodec("software");
+    p.setSource(QFileInfo(testData("small.mp4")).absoluteFilePath());
+
+    QAVVideoFrame frame;
+    QObject::connect(&p, &QAVPlayer::videoFrame, &p, [&](const QAVVideoFrame &f) { frame = f; }, Qt::DirectConnection);
+    p.pause();
+    QTRY_VERIFY(frame);
+
+    frame.frame()->colorspace = AVCOL_SPC_BT709;
+    frame.frame()->color_range = AVCOL_RANGE_MPEG;
+
+    QAVFilterGraph graph;
+    QCOMPARE(graph.parse("null"), 0);
+    QCOMPARE(graph.apply(frame), 0);
+    QCOMPARE(graph.config(), 0);
+
+    const auto inputs = graph.videoInputFilters();
+    QCOMPARE(inputs.size(), 1);
+    QCOMPARE(inputs.first().ctx()->outputs[0]->colorspace, AVCOL_SPC_BT709);
+    QCOMPARE(inputs.first().ctx()->outputs[0]->color_range, AVCOL_RANGE_MPEG);
+#endif
 }
 
 void tst_QAVPlayer::changeSourceFilter()
