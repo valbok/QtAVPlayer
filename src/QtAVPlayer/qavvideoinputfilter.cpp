@@ -14,6 +14,7 @@
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavfilter/buffersrc.h>
+#include <libavfilter/version.h>
 #include <libavutil/bprint.h>
 #include <libavcodec/avcodec.h>
 }
@@ -34,6 +35,10 @@ public:
     AVRational time_base{};
     AVRational frame_rate{};
     AVBufferRef *hw_frames_ctx = nullptr;
+#if LIBAVFILTER_VERSION_INT >= AV_VERSION_INT(11, 0, 0)
+    enum AVColorSpace color_space = AVCOL_SPC_UNSPECIFIED;
+    enum AVColorRange color_range = AVCOL_RANGE_UNSPECIFIED;
+#endif
 };
 
 QAVVideoInputFilter::QAVVideoInputFilter()
@@ -64,6 +69,10 @@ QAVVideoInputFilter::QAVVideoInputFilter(const QAVFrame &frame)
     d->time_base = stream->time_base;
     d->frame_rate = stream->avg_frame_rate;
     d->hw_frames_ctx = frm->hw_frames_ctx;
+#if LIBAVFILTER_VERSION_INT >= AV_VERSION_INT(11, 0, 0)
+    d->color_space = frm->colorspace;
+    d->color_range = frm->color_range;
+#endif
 }
 
 QAVVideoInputFilter::QAVVideoInputFilter(const QAVVideoInputFilter &other)
@@ -84,6 +93,10 @@ QAVVideoInputFilter &QAVVideoInputFilter::operator=(const QAVVideoInputFilter &o
     d->sample_aspect_ratio = other.d_func()->sample_aspect_ratio;
     d->time_base = other.d_func()->time_base;
     d->frame_rate = other.d_func()->frame_rate;
+#if LIBAVFILTER_VERSION_INT >= AV_VERSION_INT(11, 0, 0)
+    d->color_space = other.d_func()->color_space;
+    d->color_range = other.d_func()->color_range;
+#endif
     return *this;
 }
 
@@ -110,6 +123,10 @@ int QAVVideoInputFilter::configure(AVFilterGraph *graph, AVFilterInOut *in)
     par->sample_aspect_ratio = d->sample_aspect_ratio.den > 0 ?
                                d->sample_aspect_ratio : AVRational{ 0, 1 };
     par->hw_frames_ctx       = d->hw_frames_ctx;
+#if LIBAVFILTER_VERSION_INT >= AV_VERSION_INT(11, 0, 0)
+    par->color_space         = d->color_space;
+    par->color_range         = d->color_range;
+#endif
 
     auto ret = av_buffersrc_parameters_set(d->ctx, par);
     av_freep(&par);
